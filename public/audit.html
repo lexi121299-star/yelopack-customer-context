@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>审计日志看板</title>
+    <link rel="stylesheet" href="/audit-dashboard.css">
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">Yelopack 信任复盘</p>
+          <h1>审计日志</h1>
+        </div>
+        <div class="topbar-actions">
+          <span id="connectionState" class="connection-state">就绪</span>
+          <button id="refreshButton" class="button secondary" type="button">刷新</button>
+        </div>
+      </header>
+
+      <main class="dashboard-grid">
+        <section class="list-panel" aria-labelledby="auditListHeading">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">最近记录</p>
+              <h2 id="auditListHeading">审计列表</h2>
+            </div>
+            <span id="resultSummary" class="summary-pill">0 条记录</span>
+          </div>
+
+          <form id="filterForm" class="filter-bar">
+            <label>
+              <span>状态</span>
+              <select name="status">
+                <option value="">全部</option>
+                <option value="success">成功</option>
+                <option value="blocked">已拦截</option>
+                <option value="error">错误</option>
+              </select>
+            </label>
+
+            <label>
+              <span>动作</span>
+              <input name="action" type="text" autocomplete="off" placeholder="create_customer">
+            </label>
+
+            <label>
+              <span>客户</span>
+              <input name="customer" type="text" autocomplete="off" placeholder="名称 / 电话 / 地址">
+            </label>
+
+            <label>
+              <span>组织 ID</span>
+              <input name="org_id" type="text" autocomplete="off" placeholder="uuid">
+            </label>
+
+            <label>
+              <span>客户 ID</span>
+              <input name="customer_id" type="text" autocomplete="off" placeholder="uuid">
+            </label>
+
+            <label>
+              <span>会话 ID</span>
+              <input name="session_id" type="text" autocomplete="off" placeholder="session">
+            </label>
+
+            <label>
+              <span>开始时间</span>
+              <input name="from" type="datetime-local">
+            </label>
+
+            <label>
+              <span>结束时间</span>
+              <input name="to" type="datetime-local">
+            </label>
+
+            <div class="filter-actions">
+              <button class="button primary" type="submit">应用</button>
+              <button id="resetButton" class="button secondary" type="button">重置</button>
+            </div>
+          </form>
+
+          <div class="table-region">
+            <table>
+              <thead>
+                <tr>
+                  <th>创建时间</th>
+                  <th>状态</th>
+                  <th>动作</th>
+                  <th>客户名称</th>
+                  <th>电话</th>
+                  <th>地址</th>
+                  <th>客户 ID</th>
+                  <th>会话</th>
+                  <th>版本</th>
+                  <th>记忆数</th>
+                  <th>脱敏</th>
+                  <th>提示词 Hash</th>
+                  <th>回复 Hash</th>
+                </tr>
+              </thead>
+              <tbody id="auditRows"></tbody>
+            </table>
+            <div id="listState" class="state-message" hidden></div>
+          </div>
+
+          <div class="pagination-bar">
+            <button id="prevButton" class="button secondary" type="button">上一页</button>
+            <span id="pageState">第 1 页</span>
+            <button id="nextButton" class="button secondary" type="button">下一页</button>
+          </div>
+        </section>
+
+        <aside id="detailPanel" class="detail-panel" aria-live="polite">
+          <div class="detail-empty">
+            <p class="eyebrow">审计详情</p>
+            <h2>请选择一条记录</h2>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <script src="/audit-dashboard.js" defer></script>
+  </body>
+</html>
