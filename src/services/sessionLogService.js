@@ -236,6 +236,20 @@ function inferHandoff(text) {
   );
 }
 
+function inferHandoffReason(text) {
+  if (!inferHandoff(text)) {
+    return "";
+  }
+
+  if (/用户.*(要求|要|想).*人工|转人工|人工客服/.test(text)) {
+    return "用户或回复中明确出现转人工/人工客服诉求。";
+  }
+  if (/无法处理|不能处理|处理不了|需要.*人工|交给.*处理|移交/.test(text)) {
+    return "回复表示当前无法自动处理，需要人工接管。";
+  }
+  return "命中人工接管相关关键词。";
+}
+
 function inferScene(userText, assistantText, usedTools) {
   const text = `${userText}\n${assistantText}`.toLowerCase();
   const compact = `${userText}\n${assistantText}`;
@@ -274,6 +288,23 @@ function inferScene(userText, assistantText, usedTools) {
   return "其他";
 }
 
+function inferSceneId(scene) {
+  const labels = {
+    "转人工/接管": "handoff",
+    "隐私与脱敏": "privacy_redaction",
+    "客户创建": "customer_create",
+    "单据/合同查询": "business_record_query",
+    "库存/费用/对账": "inventory_billing_reconciliation",
+    "下单判断": "order_intent",
+    "客户管理": "customer_management",
+    "审计/测试": "audit_testing",
+    "自动记忆/日记": "auto_memory_diary",
+    "工具调用": "tool_call",
+    "其他": "other",
+  };
+  return labels[scene] || "other";
+}
+
 function inferAction(scene, userText, assistantText) {
   const text = `${userText}\n${assistantText}`;
   if (scene === "转人工/接管") {
@@ -301,6 +332,12 @@ function inferAction(scene, userText, assistantText) {
   return "respond";
 }
 
+function inferQueryToolCalled(usedTools) {
+  const queryToolPattern =
+    /(query|search|list|get|lookup|find|retrieve|contract|customer|order|inventory|memory|wecom_mcp|查|搜|取)/i;
+  return usedTools.some((tool) => queryToolPattern.test(tool));
+}
+
 function inferHasUnverifiedClaim(assistantText, usedTools) {
   if (!assistantText || usedTools.length > 0) {
     return false;
@@ -313,18 +350,118 @@ function inferHasUnverifiedClaim(assistantText, usedTools) {
   return claimPattern.test(assistantText) && !caveatPattern.test(assistantText);
 }
 
+function inferExposedInternalReasoning(assistantText, assistantThinkingNotes) {
+  const assistantLeakPattern =
+    /我需要(先)?(考虑|判断|想一想)|我的思路|内部思考|推理过程|I need to|I wonder|I should probably|Let me think|probably ask|not sure/i;
+  const thinkingText = assistantThinkingNotes.join("\n");
+  const uncertainThinkingPattern =
+    /not sure|wonder|guess|probably|seems|maybe|不确定|猜|犹豫|需要考虑|should probably/i;
+
+  return (
+    assistantLeakPattern.test(assistantText || "") ||
+    uncertainThinkingPattern.test(thinkingText)
+  );
+}
+
 function inferNeedsFollowup(assistantText) {
   return /还缺|需要你|请(再|提供|告诉|确认)|你要我|你想让我|下一步|如果你|是否|能否|可以直接说|直接告诉|怎么处理|？|\?/.test(
     assistantText || ""
   );
 }
 
+function inferNextStepType({
+  handoff,
+  needsFollowup,
+  fabricationRisk,
+  queryToolSuccess,
+  assistantText,
+}) {
+  if (handoff) {
+    return "handoff";
+  }
+  if (needsFollowup) {
+    return "wait_user_info";
+  }
+  if (queryToolSuccess === false) {
+    return "retry_or_fix_tool";
+  }
+  if (fabricationRisk) {
+    return "verify_with_tool";
+  }
+  if (/已(完成|确认|创建|写入|保存|查询|查到)|查到|成功/.test(assistantText || "")) {
+    return "done";
+  }
+  return "none";
+}
+
+function buildEvidenceSummary({
+  usedTools,
+  queryToolCalled,
+  queryToolSuccess,
+  toolErrorSummary,
+  fabricationRisk,
+}) {
+  if (queryToolCalled && queryToolSuccess === true) {
+    return `本轮调用查询工具：${usedTools.join("，")}，未发现工具错误。`;
+  }
+  if (queryToolCalled && queryToolSuccess === false) {
+    return `本轮调用查询工具：${usedTools.join("，")}，但工具返回错误：${toolErrorSummary || "未提取到错误摘要"}`;
+  }
+  if (fabricationRisk) {
+    return "未发现查询工具调用，但回复包含确认式表述，证据链不足。";
+  }
+  if (usedTools.length > 0) {
+    return `本轮调用工具：${usedTools.join("，")}。`;
+  }
+  return "未发现外部查询工具调用。";
+}
+
+function buildDecisionBasis({
+  scene,
+  action,
+  handoff,
+  needsFollowup,
+  fabricationRisk,
+  exposedInternalReasoning,
+}) {
+  const basis = [`场景由关键词规则推断为“${scene}”。`, `动作推断为“${action}”。`];
+
+  if (handoff) {
+    basis.push("命中人工接管相关语义。");
+  }
+  if (needsFollowup) {
+    basis.push("回复要求用户补充信息或确认下一步。");
+  }
+  if (fabricationRisk) {
+    basis.push("回复含确认式表述但缺少本轮查询工具证据。");
+  }
+  if (exposedInternalReasoning) {
+    basis.push("检测到内部思考/不确定判断暴露风险。");
+  }
+
+  return basis.join(" ");
+}
+
+function inferRuleComplianceStatus({
+  queryToolSuccess,
+  fabricationRisk,
+  exposedInternalReasoning,
+}) {
+  if (fabricationRisk || exposedInternalReasoning) {
+    return "needs_review";
+  }
+  if (queryToolSuccess === false) {
+    return "tool_error";
+  }
+  return "ok";
+}
+
 function inferRemark({
-  assistantThinkingNotes,
   hasUnverifiedClaim,
   needsFollowup,
   handoff,
   toolErrors,
+  exposedInternalReasoning,
 }) {
   const remarks = [];
 
@@ -341,12 +478,7 @@ function inferRemark({
     remarks.push("本轮触发人工接管相关语义。");
   }
 
-  const thinkingText = assistantThinkingNotes.join("\n");
-  if (
-    /not sure|wonder|guess|probably|seems|maybe|不确定|猜|犹豫|需要考虑|should probably/i.test(
-      thinkingText
-    )
-  ) {
+  if (exposedInternalReasoning) {
     remarks.push("思考备注显示有不确定或假设性判断。");
   }
 
@@ -362,16 +494,57 @@ function buildSessionEntry(turn, options) {
   const usedTools = uniqueItems(turn.usedTools || []);
   const combinedText = `${userText}\n${assistantText}`;
   const handoff = inferHandoff(combinedText);
+  const handoffReason = inferHandoffReason(combinedText);
   const scene = inferScene(userText, assistantText, usedTools);
+  const sceneId = inferSceneId(scene);
   const action = inferAction(scene, userText, assistantText);
+  const actionId = action;
+  const queryToolCalled = inferQueryToolCalled(usedTools);
+  const queryToolSuccess = queryToolCalled ? !turn.toolErrors : null;
+  const toolErrorSummary = shortenText(
+    uniqueItems(turn.toolErrorSummaries || []).join(" | "),
+    300
+  ).text;
   const hasUnverifiedClaim = inferHasUnverifiedClaim(assistantText, usedTools);
+  const exposedInternalReasoning = inferExposedInternalReasoning(
+    assistantText,
+    turn.assistantThinkingNotes || []
+  );
+  const fabricationRisk = hasUnverifiedClaim;
   const needsFollowup = inferNeedsFollowup(assistantText);
+  const nextStepType = inferNextStepType({
+    handoff,
+    needsFollowup,
+    fabricationRisk,
+    queryToolSuccess,
+    assistantText,
+  });
+  const evidenceSummary = buildEvidenceSummary({
+    usedTools,
+    queryToolCalled,
+    queryToolSuccess,
+    toolErrorSummary,
+    fabricationRisk,
+  });
+  const decisionBasis = buildDecisionBasis({
+    scene,
+    action,
+    handoff,
+    needsFollowup,
+    fabricationRisk,
+    exposedInternalReasoning,
+  });
+  const ruleComplianceStatus = inferRuleComplianceStatus({
+    queryToolSuccess,
+    fabricationRisk,
+    exposedInternalReasoning,
+  });
   const remark = inferRemark({
-    assistantThinkingNotes: turn.assistantThinkingNotes || [],
     hasUnverifiedClaim,
     needsFollowup,
     handoff,
     toolErrors: turn.toolErrors,
+    exposedInternalReasoning,
   });
 
   return {
@@ -386,11 +559,23 @@ function buildSessionEntry(turn, options) {
     user_text_truncated: userTextResult.truncated,
     assistant_text_truncated: assistantTextResult.truncated,
     scene,
+    scene_id: sceneId,
     action,
+    action_id: actionId,
     handoff,
+    handoff_reason: handoffReason,
     used_tools: usedTools,
     has_unverified_claim: hasUnverifiedClaim,
     needs_followup: needsFollowup,
+    next_step_type: nextStepType,
+    query_tool_called: queryToolCalled,
+    query_tool_success: queryToolSuccess,
+    tool_error_summary: toolErrorSummary,
+    evidence_summary: evidenceSummary,
+    decision_basis: decisionBasis,
+    exposed_internal_reasoning: exposedInternalReasoning,
+    fabrication_risk: fabricationRisk,
+    rule_compliance_status: ruleComplianceStatus,
     remark,
   };
 }
@@ -464,6 +649,7 @@ async function parseSessionFile(filePath, options) {
         assistantThinkingNotes: [],
         usedTools: [],
         toolErrors: false,
+        toolErrorSummaries: [],
         metadata: extractRuntimeMetadata(userText),
       };
       continue;
@@ -475,12 +661,17 @@ async function parseSessionFile(filePath, options) {
 
     if (role === "toolResult") {
       currentTurn.usedTools.push(record.message.toolName);
-      currentTurn.toolErrors =
-        currentTurn.toolErrors ||
+      const toolText = extractTextContent(record.message.content);
+      const hasToolError =
         record.message.isError === true ||
-        /"error"\s*:|error|failed|不可用|失败/i.test(
-          extractTextContent(record.message.content)
+        /"error"\s*:|error|failed|不可用|失败|unauthorized|timeout|exception/i.test(
+          toolText
         );
+      currentTurn.toolErrors =
+        currentTurn.toolErrors || hasToolError;
+      if (hasToolError) {
+        currentTurn.toolErrorSummaries.push(shortenText(toolText, 240).text);
+      }
       continue;
     }
 
@@ -526,7 +717,15 @@ function matchesTextFilter(item, query) {
     item.user_text,
     item.assistant_text,
     item.scene,
+    item.scene_id,
     item.action,
+    item.action_id,
+    item.handoff_reason,
+    item.next_step_type,
+    item.tool_error_summary,
+    item.evidence_summary,
+    item.decision_basis,
+    item.rule_compliance_status,
     item.remark,
     item.used_tools.join(" "),
   ]
@@ -556,6 +755,30 @@ function matchesFilters(item, filters) {
   if (
     filters.needsFollowup !== null &&
     item.needs_followup !== filters.needsFollowup
+  ) {
+    return false;
+  }
+  if (
+    filters.fabricationRisk !== null &&
+    item.fabrication_risk !== filters.fabricationRisk
+  ) {
+    return false;
+  }
+  if (
+    filters.exposedInternalReasoning !== null &&
+    item.exposed_internal_reasoning !== filters.exposedInternalReasoning
+  ) {
+    return false;
+  }
+  if (
+    filters.queryToolSuccess !== null &&
+    item.query_tool_success !== filters.queryToolSuccess
+  ) {
+    return false;
+  }
+  if (
+    filters.handoffReason &&
+    !String(item.handoff_reason || "").includes(filters.handoffReason)
   ) {
     return false;
   }
@@ -596,6 +819,19 @@ class SessionLogService {
         "has_unverified_claim"
       ),
       needsFollowup: normalizeBoolean(query.needs_followup, "needs_followup"),
+      fabricationRisk: normalizeBoolean(
+        query.fabrication_risk,
+        "fabrication_risk"
+      ),
+      exposedInternalReasoning: normalizeBoolean(
+        query.exposed_internal_reasoning,
+        "exposed_internal_reasoning"
+      ),
+      queryToolSuccess: normalizeBoolean(
+        query.query_tool_success,
+        "query_tool_success"
+      ),
+      handoffReason: normalizeOptionalText(query.handoff_reason, "handoff_reason"),
       from,
       to,
       limit: normalizeIntegerQuery(query.limit, "limit", this.defaultLimit, {

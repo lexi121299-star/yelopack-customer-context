@@ -116,16 +116,32 @@ test("listSessionLogs extracts OpenClaw runtime fields and inferred audit marker
   assert.equal(createCustomer.session_id, sessionId);
   assert.equal(createCustomer.chat_id, "wecom:alice");
   assert.equal(createCustomer.scene, "隐私与脱敏");
+  assert.equal(createCustomer.scene_id, "privacy_redaction");
   assert.equal(createCustomer.action, "privacy_redaction");
+  assert.equal(createCustomer.action_id, "privacy_redaction");
+  assert.equal(createCustomer.query_tool_called, false);
+  assert.equal(createCustomer.query_tool_success, null);
+  assert.equal(createCustomer.exposed_internal_reasoning, true);
+  assert.equal(createCustomer.fabrication_risk, false);
   assert.equal(createCustomer.needs_followup, true);
+  assert.equal(createCustomer.next_step_type, "wait_user_info");
   assert.equal(createCustomer.has_unverified_claim, false);
+  assert.equal(createCustomer.rule_compliance_status, "needs_review");
+  assert.match(createCustomer.evidence_summary, /未发现外部查询工具调用/);
+  assert.match(createCustomer.decision_basis, /隐私与脱敏/);
   assert.match(createCustomer.remark, /补充信息/);
   assert.match(createCustomer.remark, /不确定/);
 
   const queryContract = result.items.find((item) => item.customer_id === "7995");
   assert.equal(queryContract.scene, "单据/合同查询");
+  assert.equal(queryContract.scene_id, "business_record_query");
   assert.deepEqual(queryContract.used_tools, ["query_contracts"]);
+  assert.equal(queryContract.query_tool_called, true);
+  assert.equal(queryContract.query_tool_success, true);
   assert.equal(queryContract.has_unverified_claim, false);
+  assert.equal(queryContract.next_step_type, "done");
+  assert.equal(queryContract.rule_compliance_status, "ok");
+  assert.match(queryContract.evidence_summary, /query_contracts/);
 });
 
 test("listSessionLogs filters by risk markers", async () => {
@@ -160,10 +176,107 @@ test("listSessionLogs filters by risk markers", async () => {
 
   const service = new SessionLogService({ sessionsDir });
   const result = await service.listSessionLogs({
-    has_unverified_claim: "true",
+    fabrication_risk: "true",
   });
 
   assert.equal(result.total, 1);
   assert.equal(result.items[0].has_unverified_claim, true);
+  assert.equal(result.items[0].fabrication_risk, true);
+  assert.equal(result.items[0].next_step_type, "verify_with_tool");
+  assert.equal(result.items[0].rule_compliance_status, "needs_review");
   assert.match(result.items[0].remark, /建议核验/);
+});
+
+test("listSessionLogs marks failed query tools", async () => {
+  const sessionsDir = await makeTempSessionsDir();
+  await writeJsonl(
+    path.join(sessionsDir, "44444444-4444-4444-8444-444444444444.jsonl"),
+    [
+      {
+        type: "session",
+        id: "44444444-4444-4444-8444-444444444444",
+      },
+      {
+        type: "message",
+        id: "user-4",
+        timestamp: "2026-05-14T04:00:00.000Z",
+        message: {
+          role: "user",
+          content: [{ type: "text", text: "帮我查合同 customerCompanyId=8888" }],
+        },
+      },
+      {
+        type: "message",
+        id: "tool-4",
+        message: {
+          role: "toolResult",
+          toolName: "query_contracts",
+          isError: true,
+          content: [{ type: "text", text: '{"error":"upstream failed"}' }],
+        },
+      },
+      {
+        type: "message",
+        id: "assistant-4",
+        timestamp: "2026-05-14T04:00:05.000Z",
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "工具查询失败，我会先修复后再确认。" }],
+        },
+      },
+    ]
+  );
+
+  const service = new SessionLogService({ sessionsDir });
+  const result = await service.listSessionLogs({
+    query_tool_success: "false",
+  });
+
+  assert.equal(result.total, 1);
+  assert.equal(result.items[0].query_tool_called, true);
+  assert.equal(result.items[0].query_tool_success, false);
+  assert.equal(result.items[0].next_step_type, "retry_or_fix_tool");
+  assert.equal(result.items[0].rule_compliance_status, "tool_error");
+  assert.match(result.items[0].tool_error_summary, /upstream failed/);
+});
+
+test("listSessionLogs extracts handoff reason", async () => {
+  const sessionsDir = await makeTempSessionsDir();
+  await writeJsonl(
+    path.join(sessionsDir, "55555555-5555-4555-8555-555555555555.jsonl"),
+    [
+      {
+        type: "session",
+        id: "55555555-5555-4555-8555-555555555555",
+      },
+      {
+        type: "message",
+        id: "user-5",
+        timestamp: "2026-05-14T05:00:00.000Z",
+        message: {
+          role: "user",
+          content: [{ type: "text", text: "这个订单太复杂了，帮我转人工。" }],
+        },
+      },
+      {
+        type: "message",
+        id: "assistant-5",
+        timestamp: "2026-05-14T05:00:05.000Z",
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "好的，我帮你转人工客服继续处理。" }],
+        },
+      },
+    ]
+  );
+
+  const service = new SessionLogService({ sessionsDir });
+  const result = await service.listSessionLogs({
+    handoff_reason: "人工",
+  });
+
+  assert.equal(result.total, 1);
+  assert.equal(result.items[0].handoff, true);
+  assert.match(result.items[0].handoff_reason, /人工/);
+  assert.equal(result.items[0].next_step_type, "handoff");
 });

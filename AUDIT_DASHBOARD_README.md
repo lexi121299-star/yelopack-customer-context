@@ -40,6 +40,8 @@ http://localhost:3000/audit
 - 使用过哪些工具
 - 是否有未核验声明
 - 是否需要继续跟进
+- 是否存在编造风险、内部思考暴露、查询工具失败
+- 回复依据、判断依据、转人工原因和下一步类型
 - 备注：比如工具异常、未核验确认式表述、需要用户补信息、思考备注里出现不确定判断
 
 页面不是一个独立前端项目，而是由现有 `customer-api` Express 服务一起提供。
@@ -109,6 +111,11 @@ http://localhost:3000/audit
 - 使用工具
 - 未核验
 - 需跟进
+- 编造风险
+- 内部思考
+- 查询成功
+- 规则状态
+- 下一步
 - 客户 ID
 - 聊天 ID
 - 消息 ID
@@ -118,7 +125,9 @@ http://localhost:3000/audit
 会话日志详情页显示：
 
 - 基本信息
-- 审计标记
+- 回复依据：是否调用查询工具、查询是否成功、工具名、工具错误摘要、证据摘要
+- 判断依据：场景 / 动作、判断依据、规则状态、风险标记
+- 转人工与下一步：转人工、转人工原因、下一步类型、备注
 - 用户文本全文
 - 助手文本全文
 - 原始 JSON
@@ -135,11 +144,23 @@ http://localhost:3000/audit
 | `user_text` | 用户消息文本 |
 | `assistant_text` | 助手回复文本，已去掉 `[[reply_to_current]]` 等路由指令 |
 | `scene` | 基于关键词推断的中文场景，如 `隐私与脱敏`、`客户创建`、`单据/合同查询` |
+| `scene_id` | 场景的稳定 ID，方便后续统计和升级成显式上报 |
 | `action` | 基于场景和文本推断的动作，如 `privacy_redaction`、`create_customer`、`query_business_record` |
+| `action_id` | 动作的稳定 ID，目前与 `action` 一致 |
 | `handoff` | 是否命中转人工、人工客服、人工接管等语义 |
+| `handoff_reason` | 命中转人工时生成的中文原因摘要 |
 | `used_tools` | 本轮出现过的 tool result 名称 |
 | `has_unverified_claim` | 助手回复里出现“已查 / 已确认 / 成功”等确认式表述，但本轮没有工具支撑时标记为 true |
 | `needs_followup` | 回复里出现“还缺 / 请提供 / 需要确认 / 下一步”等需要用户继续动作的语义 |
+| `next_step_type` | 当前下一步类型，如 `handoff`、`wait_user_info`、`retry_or_fix_tool`、`verify_with_tool`、`done`、`none` |
+| `query_tool_called` | 本轮是否调用过查询类工具 |
+| `query_tool_success` | 查询类工具是否成功；未调用查询类工具时为 `null` |
+| `tool_error_summary` | 工具失败时提取的错误摘要 |
+| `evidence_summary` | dashboard 生成的回复依据摘要 |
+| `decision_basis` | dashboard 生成的场景、动作和风险判断依据 |
+| `exposed_internal_reasoning` | 助手回复或 thinking note 中是否出现内部思考 / 不确定判断暴露风险 |
+| `fabrication_risk` | 无工具支撑却出现确认式回复时标记为 true |
+| `rule_compliance_status` | 当前规则状态，取值如 `ok`、`needs_review`、`tool_error` |
 | `remark` | dashboard 生成的中文审计备注，用来提示可能值得复核的地方 |
 
 备注不是人工填写字段，而是从 session log 推断生成。例如：
@@ -177,6 +198,10 @@ http://localhost:3000/audit
 - 客户 ID
 - 未核验声明：全部 / 有 / 无
 - 需要跟进：全部 / 需要 / 不需要
+- 编造风险：全部 / 有 / 无
+- 内部思考：全部 / 有 / 无
+- 查询成功：全部 / 成功 / 失败
+- 转人工原因
 - 开始时间
 - 结束时间
 
@@ -279,6 +304,10 @@ GET /api/session-logs
 - `customer_id`
 - `has_unverified_claim`
 - `needs_followup`
+- `fabrication_risk`
+- `exposed_internal_reasoning`
+- `query_tool_success`
+- `handoff_reason`
 - `from`
 - `to`
 - `limit`
@@ -299,11 +328,23 @@ GET /api/session-logs
       "user_text": "帮我创建客户，手机号 [[PII_PHONE_1]]，邮箱 [[PII_EMAIL_1]]。",
       "assistant_text": "可以，我先帮你收集创建所需字段...",
       "scene": "隐私与脱敏",
+      "scene_id": "privacy_redaction",
       "action": "privacy_redaction",
+      "action_id": "privacy_redaction",
       "handoff": false,
+      "handoff_reason": "",
       "used_tools": [],
       "has_unverified_claim": false,
       "needs_followup": true,
+      "next_step_type": "wait_user_info",
+      "query_tool_called": false,
+      "query_tool_success": null,
+      "tool_error_summary": "",
+      "evidence_summary": "未发现外部查询工具调用。",
+      "decision_basis": "场景由关键词规则推断为“隐私与脱敏”。 动作推断为“privacy_redaction”。",
+      "exposed_internal_reasoning": false,
+      "fabrication_risk": false,
+      "rule_compliance_status": "ok",
       "remark": "本轮在等用户补充信息或确认下一步。"
     }
   ],

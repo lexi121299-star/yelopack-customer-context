@@ -191,12 +191,53 @@ function makeBooleanBadge(value) {
   return badge;
 }
 
+function makeNullableBooleanBadge(value) {
+  if (value === null || value === undefined) {
+    return "-";
+  }
+  return makeBooleanBadge(value);
+}
+
+function makeQuerySuccessBadge(value) {
+  if (value === null || value === undefined) {
+    return "-";
+  }
+
+  const badge = makeElement(
+    "span",
+    `boolean-badge${value ? " is-good" : " is-true"}`,
+    value ? "成功" : "失败"
+  );
+  return badge;
+}
+
 function makeToolList(tools) {
   if (!tools || tools.length === 0) {
     return "-";
   }
 
   return tools.join("，");
+}
+
+function formatRuleStatus(status) {
+  const labels = {
+    ok: "通过",
+    needs_review: "需复核",
+    tool_error: "工具错误",
+  };
+  return labels[status] || status || "-";
+}
+
+function formatNextStepType(type) {
+  const labels = {
+    handoff: "转人工",
+    wait_user_info: "等用户补信息",
+    retry_or_fix_tool: "重试/修工具",
+    verify_with_tool: "先查证",
+    done: "已完成",
+    none: "无",
+  };
+  return labels[type] || type || "-";
 }
 
 function appendCell(row, content, className) {
@@ -566,6 +607,11 @@ function renderSessionLogRows() {
     appendCell(row, makeToolList(item.used_tools), "tool-cell");
     appendCell(row, makeBooleanBadge(item.has_unverified_claim));
     appendCell(row, makeBooleanBadge(item.needs_followup));
+    appendCell(row, makeBooleanBadge(item.fabrication_risk));
+    appendCell(row, makeBooleanBadge(item.exposed_internal_reasoning));
+    appendCell(row, makeQuerySuccessBadge(item.query_tool_success));
+    appendCell(row, formatRuleStatus(item.rule_compliance_status));
+    appendCell(row, formatNextStepType(item.next_step_type));
     appendCell(row, shortText(item.customer_id, 18), "mono");
     appendCell(row, shortText(item.chat_id, 24), "mono");
     appendCell(row, shortText(item.message_id, 18), "mono");
@@ -622,7 +668,7 @@ function renderSessionLogDetail(item) {
   const titleBox = makeElement("div");
   titleBox.append(makeElement("p", "eyebrow", "会话详情"));
   titleBox.append(makeElement("h2", "", shortText(item.message_id, 20)));
-  titleRow.append(titleBox, makeBooleanBadge(item.has_unverified_claim));
+  titleRow.append(titleBox, makeBooleanBadge(item.fabrication_risk));
   header.append(titleRow);
   header.append(makeElement("div", "mono muted", item.entry_id));
   elements.sessionLogDetailPanel.append(header);
@@ -631,7 +677,9 @@ function renderSessionLogDetail(item) {
     renderFieldSection("基本信息", [
       makeField("时间", formatFullDate(item.timestamp)),
       makeField("场景", item.scene),
+      makeField("场景 ID", item.scene_id),
       makeField("动作", item.action),
+      makeField("动作 ID", item.action_id),
       makeField("聊天 ID", item.chat_id),
       makeField("客户 ID", item.customer_id),
       makeField("消息 ID", item.message_id),
@@ -640,11 +688,35 @@ function renderSessionLogDetail(item) {
   );
 
   elements.sessionLogDetailPanel.append(
-    renderFieldSection("审计标记", [
+    renderFieldSection("回复依据", [
+      makeField("是否调用查询工具", makeBooleanBadge(item.query_tool_called)),
+      makeField("查询是否成功", makeQuerySuccessBadge(item.query_tool_success)),
+      makeField("使用工具", makeToolList(item.used_tools)),
+      makeField("工具错误摘要", item.tool_error_summary),
+      makeField("证据摘要", item.evidence_summary),
+    ])
+  );
+
+  elements.sessionLogDetailPanel.append(
+    renderFieldSection("判断依据", [
+      makeField("场景", item.scene),
+      makeField("场景 ID", item.scene_id),
+      makeField("动作", item.action),
+      makeField("动作 ID", item.action_id),
+      makeField("判断依据", item.decision_basis),
+      makeField("规则状态", formatRuleStatus(item.rule_compliance_status)),
+      makeField("编造风险", makeBooleanBadge(item.fabrication_risk)),
+      makeField("内部思考", makeBooleanBadge(item.exposed_internal_reasoning)),
+    ])
+  );
+
+  elements.sessionLogDetailPanel.append(
+    renderFieldSection("转人工与下一步", [
       makeField("转人工", makeBooleanBadge(item.handoff)),
+      makeField("转人工原因", item.handoff_reason),
+      makeField("下一步", formatNextStepType(item.next_step_type)),
       makeField("未核验声明", makeBooleanBadge(item.has_unverified_claim)),
       makeField("需要跟进", makeBooleanBadge(item.needs_followup)),
-      makeField("使用工具", makeToolList(item.used_tools)),
       makeField("备注", item.remark),
     ])
   );

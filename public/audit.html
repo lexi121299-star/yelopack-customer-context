@@ -175,6 +175,38 @@
             </label>
 
             <label>
+              <span>编造风险</span>
+              <select name="fabrication_risk">
+                <option value="">全部</option>
+                <option value="true">有</option>
+                <option value="false">无</option>
+              </select>
+            </label>
+
+            <label>
+              <span>内部思考</span>
+              <select name="exposed_internal_reasoning">
+                <option value="">全部</option>
+                <option value="true">有</option>
+                <option value="false">无</option>
+              </select>
+            </label>
+
+            <label>
+              <span>查询成功</span>
+              <select name="query_tool_success">
+                <option value="">全部</option>
+                <option value="true">成功</option>
+                <option value="false">失败</option>
+              </select>
+            </label>
+
+            <label>
+              <span>转人工原因</span>
+              <input name="handoff_reason" type="text" autocomplete="off" placeholder="人工 / 无法处理">
+            </label>
+
+            <label>
               <span>开始时间</span>
               <input name="from" type="datetime-local">
             </label>
@@ -203,6 +235,11 @@
                   <th>使用工具</th>
                   <th>未核验</th>
                   <th>需跟进</th>
+                  <th>编造风险</th>
+                  <th>内部思考</th>
+                  <th>查询成功</th>
+                  <th>规则状态</th>
+                  <th>下一步</th>
                   <th>客户 ID</th>
                   <th>聊天 ID</th>
                   <th>消息 ID</th>

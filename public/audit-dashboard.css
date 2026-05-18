@@ -262,7 +262,7 @@ table {
 
 .session-log-table {
   table-layout: fixed;
-  min-width: 2240px;
+  min-width: 3080px;
 }
 
 .session-log-table th:nth-child(1),
@@ -292,28 +292,38 @@ table {
 .session-log-table th:nth-child(8),
 .session-log-table td:nth-child(8),
 .session-log-table th:nth-child(9),
-.session-log-table td:nth-child(9) {
+.session-log-table td:nth-child(9),
+.session-log-table th:nth-child(10),
+.session-log-table td:nth-child(10),
+.session-log-table th:nth-child(11),
+.session-log-table td:nth-child(11),
+.session-log-table th:nth-child(12),
+.session-log-table td:nth-child(12) {
   width: 90px;
 }
 
 .session-log-table th:nth-child(7),
 .session-log-table td:nth-child(7),
-.session-log-table th:nth-child(10),
-.session-log-table td:nth-child(10) {
+.session-log-table th:nth-child(13),
+.session-log-table td:nth-child(13),
+.session-log-table th:nth-child(14),
+.session-log-table td:nth-child(14),
+.session-log-table th:nth-child(15),
+.session-log-table td:nth-child(15) {
   width: 150px;
 }
 
-.session-log-table th:nth-child(11),
-.session-log-table td:nth-child(11),
-.session-log-table th:nth-child(12),
-.session-log-table td:nth-child(12),
-.session-log-table th:nth-child(13),
-.session-log-table td:nth-child(13) {
+.session-log-table th:nth-child(16),
+.session-log-table td:nth-child(16),
+.session-log-table th:nth-child(17),
+.session-log-table td:nth-child(17),
+.session-log-table th:nth-child(18),
+.session-log-table td:nth-child(18) {
   width: 200px;
 }
 
-.session-log-table th:nth-child(14),
-.session-log-table td:nth-child(14) {
+.session-log-table th:nth-child(19),
+.session-log-table td:nth-child(19) {
   width: 300px;
 }
 
@@ -435,6 +445,11 @@ tbody tr:focus-within {
 .boolean-badge.is-true {
   color: var(--warning);
   background: var(--warning-soft);
+}
+
+.boolean-badge.is-good {
+  color: var(--success);
+  background: var(--success-soft);
 }
 
 .state-message {
