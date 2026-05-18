@@ -19,7 +19,12 @@
         </div>
       </header>
 
-      <main class="dashboard-grid">
+      <nav class="tab-bar" aria-label="审计导航">
+        <button class="tab-button is-active" data-tab="audit" type="button">审计日志</button>
+        <button class="tab-button" data-tab="session-logs" type="button">会话日志</button>
+      </nav>
+
+      <main id="auditView" class="dashboard-grid tab-view">
         <section class="list-panel" aria-labelledby="auditListHeading">
           <div class="section-heading">
             <div>
@@ -116,6 +121,111 @@
           <div class="detail-empty">
             <p class="eyebrow">审计详情</p>
             <h2>请选择一条记录</h2>
+          </div>
+        </aside>
+      </main>
+
+      <main id="sessionLogsView" class="dashboard-grid tab-view" hidden>
+        <section class="list-panel" aria-labelledby="sessionLogHeading">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">OpenClaw 小宇宙</p>
+              <h2 id="sessionLogHeading">会话日志</h2>
+            </div>
+            <span id="sessionResultSummary" class="summary-pill">0 条记录</span>
+          </div>
+
+          <form id="sessionLogFilterForm" class="filter-bar">
+            <label>
+              <span>关键词</span>
+              <input name="q" type="text" autocomplete="off" placeholder="客户 / 消息 / 备注">
+            </label>
+
+            <label>
+              <span>会话 ID</span>
+              <input name="session_id" type="text" autocomplete="off" placeholder="session uuid">
+            </label>
+
+            <label>
+              <span>聊天 ID</span>
+              <input name="chat_id" type="text" autocomplete="off" placeholder="wecom:...">
+            </label>
+
+            <label>
+              <span>客户 ID</span>
+              <input name="customer_id" type="text" autocomplete="off" placeholder="customer id">
+            </label>
+
+            <label>
+              <span>未核验声明</span>
+              <select name="has_unverified_claim">
+                <option value="">全部</option>
+                <option value="true">有</option>
+                <option value="false">无</option>
+              </select>
+            </label>
+
+            <label>
+              <span>需要跟进</span>
+              <select name="needs_followup">
+                <option value="">全部</option>
+                <option value="true">需要</option>
+                <option value="false">不需要</option>
+              </select>
+            </label>
+
+            <label>
+              <span>开始时间</span>
+              <input name="from" type="datetime-local">
+            </label>
+
+            <label>
+              <span>结束时间</span>
+              <input name="to" type="datetime-local">
+            </label>
+
+            <div class="filter-actions">
+              <button class="button primary" type="submit">应用</button>
+              <button id="sessionResetButton" class="button secondary" type="button">重置</button>
+            </div>
+          </form>
+
+          <div class="table-region">
+            <table class="session-log-table">
+              <thead>
+                <tr>
+                  <th>时间</th>
+                  <th>用户文本</th>
+                  <th>助手文本</th>
+                  <th>场景</th>
+                  <th>动作</th>
+                  <th>转人工</th>
+                  <th>使用工具</th>
+                  <th>未核验</th>
+                  <th>需跟进</th>
+                  <th>客户 ID</th>
+                  <th>聊天 ID</th>
+                  <th>消息 ID</th>
+                  <th>会话 ID</th>
+                  <th>备注</th>
+                </tr>
+              </thead>
+              <tbody id="sessionLogRows"></tbody>
+            </table>
+            <div id="sessionLogListState" class="state-message" hidden></div>
+          </div>
+
+          <div class="pagination-bar">
+            <button id="sessionPrevButton" class="button secondary" type="button">上一页</button>
+            <span id="sessionPageState">第 1 页</span>
+            <button id="sessionNextButton" class="button secondary" type="button">下一页</button>
+          </div>
+        </section>
+
+        <aside id="sessionLogDetailPanel" class="detail-panel" aria-live="polite">
+          <div class="detail-empty">
+            <p class="eyebrow">会话详情</p>
+            <h2>请选择一条会话记录</h2>
           </div>
         </aside>
       </main>

@@ -1,4 +1,5 @@
 const state = {
+  activeTab: "audit",
   items: [],
   total: 0,
   limit: 25,
@@ -6,9 +7,20 @@ const state = {
   selectedId: null,
 };
 
+const sessionLogState = {
+  items: [],
+  total: 0,
+  limit: 25,
+  offset: 0,
+  selectedEntryId: null,
+};
+
 const DISPLAY_VERSION = "yelopack_v1";
 
 const elements = {
+  tabButtons: document.querySelectorAll(".tab-button"),
+  auditView: document.querySelector("#auditView"),
+  sessionLogsView: document.querySelector("#sessionLogsView"),
   form: document.querySelector("#filterForm"),
   rows: document.querySelector("#auditRows"),
   listState: document.querySelector("#listState"),
@@ -20,11 +32,25 @@ const elements = {
   resetButton: document.querySelector("#resetButton"),
   detailPanel: document.querySelector("#detailPanel"),
   connectionState: document.querySelector("#connectionState"),
+  sessionLogForm: document.querySelector("#sessionLogFilterForm"),
+  sessionLogRows: document.querySelector("#sessionLogRows"),
+  sessionLogListState: document.querySelector("#sessionLogListState"),
+  sessionResultSummary: document.querySelector("#sessionResultSummary"),
+  sessionPageState: document.querySelector("#sessionPageState"),
+  sessionPrevButton: document.querySelector("#sessionPrevButton"),
+  sessionNextButton: document.querySelector("#sessionNextButton"),
+  sessionResetButton: document.querySelector("#sessionResetButton"),
+  sessionLogDetailPanel: document.querySelector("#sessionLogDetailPanel"),
 };
 
 function getAuditIdFromPath() {
   const match = window.location.pathname.match(/^\/audit\/([^/]+)$/);
   return match ? decodeURIComponent(match[1]) : null;
+}
+
+function getActiveTabFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  return params.get("tab") === "session-logs" ? "session-logs" : "audit";
 }
 
 function parsePositiveInteger(value, fallback) {
@@ -163,6 +189,14 @@ function makeBooleanBadge(value) {
     value ? "是" : "否"
   );
   return badge;
+}
+
+function makeToolList(tools) {
+  if (!tools || tools.length === 0) {
+    return "-";
+  }
+
+  return tools.join("，");
 }
 
 function appendCell(row, content, className) {
@@ -457,6 +491,206 @@ async function openDetail(id, pushUrl) {
   }
 }
 
+function buildSessionLogQueryParams() {
+  const params = new URLSearchParams();
+  const formData = new FormData(elements.sessionLogForm);
+
+  for (const [key, value] of formData.entries()) {
+    const normalized = String(value).trim();
+    if (normalized) {
+      params.set(key, normalized);
+    }
+  }
+
+  params.set("tab", "session-logs");
+  params.set("limit", String(sessionLogState.limit));
+  params.set("offset", String(sessionLogState.offset));
+  return params;
+}
+
+function updateSessionLogUrl() {
+  const params = buildSessionLogQueryParams();
+  window.history.pushState({}, "", `/audit?${params.toString()}`);
+}
+
+function fillSessionLogFormFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  for (const element of elements.sessionLogForm.elements) {
+    if (!element.name) {
+      continue;
+    }
+
+    const value = params.get(element.name) || "";
+    element.value = value.slice(0, element.type === "datetime-local" ? 16 : value.length);
+  }
+
+  sessionLogState.limit = parsePositiveInteger(params.get("limit"), 25);
+  sessionLogState.offset = parsePositiveInteger(params.get("offset"), 0);
+}
+
+function showSessionLogListState(message) {
+  elements.sessionLogListState.hidden = false;
+  elements.sessionLogListState.textContent = message;
+}
+
+function hideSessionLogListState() {
+  elements.sessionLogListState.hidden = true;
+  elements.sessionLogListState.textContent = "";
+}
+
+function renderSessionLogRows() {
+  elements.sessionLogRows.textContent = "";
+
+  if (sessionLogState.items.length === 0) {
+    showSessionLogListState("没有找到会话日志。");
+  } else {
+    hideSessionLogListState();
+  }
+
+  for (const item of sessionLogState.items) {
+    const row = makeElement("tr");
+    row.classList.toggle("is-selected", item.entry_id === sessionLogState.selectedEntryId);
+    row.tabIndex = -1;
+
+    const timeButton = makeElement("button", "cell-button", formatDate(item.timestamp));
+    timeButton.type = "button";
+    timeButton.title = item.entry_id;
+    timeButton.addEventListener("click", () => openSessionLogDetail(item.entry_id));
+
+    appendCell(row, timeButton);
+    appendCell(row, shortText(item.user_text, 92), "wide-text-cell");
+    appendCell(row, shortText(item.assistant_text, 92), "wide-text-cell");
+    appendCell(row, item.scene, "strong-cell");
+    appendCell(row, item.action, "mono");
+    appendCell(row, makeBooleanBadge(item.handoff));
+    appendCell(row, makeToolList(item.used_tools), "tool-cell");
+    appendCell(row, makeBooleanBadge(item.has_unverified_claim));
+    appendCell(row, makeBooleanBadge(item.needs_followup));
+    appendCell(row, shortText(item.customer_id, 18), "mono");
+    appendCell(row, shortText(item.chat_id, 24), "mono");
+    appendCell(row, shortText(item.message_id, 18), "mono");
+    appendCell(row, shortText(item.session_id, 18), "mono");
+    appendCell(row, shortText(item.remark, 72), "wide-text-cell");
+
+    row.addEventListener("dblclick", () => openSessionLogDetail(item.entry_id));
+    elements.sessionLogRows.append(row);
+  }
+}
+
+function renderSessionLogPagination() {
+  const page = Math.floor(sessionLogState.offset / sessionLogState.limit) + 1;
+  const totalPages = Math.max(1, Math.ceil(sessionLogState.total / sessionLogState.limit));
+  const from = sessionLogState.total === 0 ? 0 : sessionLogState.offset + 1;
+  const to = Math.min(
+    sessionLogState.offset + sessionLogState.items.length,
+    sessionLogState.total
+  );
+
+  elements.sessionResultSummary.textContent = `${sessionLogState.total} 条记录`;
+  elements.sessionPageState.textContent = `第 ${page} / ${totalPages} 页，${from}-${to}`;
+  elements.sessionPrevButton.disabled = sessionLogState.offset <= 0;
+  elements.sessionNextButton.disabled =
+    sessionLogState.offset + sessionLogState.limit >= sessionLogState.total;
+}
+
+async function loadSessionLogs() {
+  setConnection("加载会话中");
+  const params = buildSessionLogQueryParams();
+  params.delete("tab");
+  const payload = await fetchJson(`/api/session-logs?${params.toString()}`);
+  sessionLogState.items = payload.items || [];
+  sessionLogState.total = payload.total || 0;
+  sessionLogState.limit = payload.limit || sessionLogState.limit;
+  sessionLogState.offset = payload.offset || 0;
+  renderSessionLogRows();
+  renderSessionLogPagination();
+  setConnection("就绪");
+}
+
+function renderTextSection(title, value) {
+  const section = makeElement("section", "detail-section");
+  section.append(makeElement("h3", "", title));
+  section.append(makeElement("p", "text-block", value || "-"));
+  return section;
+}
+
+function renderSessionLogDetail(item) {
+  elements.sessionLogDetailPanel.textContent = "";
+
+  const header = makeElement("div", "detail-header");
+  const titleRow = makeElement("div", "detail-title-row");
+  const titleBox = makeElement("div");
+  titleBox.append(makeElement("p", "eyebrow", "会话详情"));
+  titleBox.append(makeElement("h2", "", shortText(item.message_id, 20)));
+  titleRow.append(titleBox, makeBooleanBadge(item.has_unverified_claim));
+  header.append(titleRow);
+  header.append(makeElement("div", "mono muted", item.entry_id));
+  elements.sessionLogDetailPanel.append(header);
+
+  elements.sessionLogDetailPanel.append(
+    renderFieldSection("基本信息", [
+      makeField("时间", formatFullDate(item.timestamp)),
+      makeField("场景", item.scene),
+      makeField("动作", item.action),
+      makeField("聊天 ID", item.chat_id),
+      makeField("客户 ID", item.customer_id),
+      makeField("消息 ID", item.message_id),
+      makeField("会话 ID", item.session_id),
+    ])
+  );
+
+  elements.sessionLogDetailPanel.append(
+    renderFieldSection("审计标记", [
+      makeField("转人工", makeBooleanBadge(item.handoff)),
+      makeField("未核验声明", makeBooleanBadge(item.has_unverified_claim)),
+      makeField("需要跟进", makeBooleanBadge(item.needs_followup)),
+      makeField("使用工具", makeToolList(item.used_tools)),
+      makeField("备注", item.remark),
+    ])
+  );
+
+  elements.sessionLogDetailPanel.append(renderTextSection("用户文本", item.user_text));
+  elements.sessionLogDetailPanel.append(renderTextSection("助手文本", item.assistant_text));
+  elements.sessionLogDetailPanel.append(renderJsonDetails("原始 JSON", item));
+}
+
+function renderSessionLogEmptyDetail() {
+  elements.sessionLogDetailPanel.textContent = "";
+  const box = makeElement("div", "detail-empty");
+  box.append(makeElement("p", "eyebrow", "会话详情"));
+  box.append(makeElement("h2", "", "请选择一条会话记录"));
+  elements.sessionLogDetailPanel.append(box);
+}
+
+function openSessionLogDetail(entryId) {
+  sessionLogState.selectedEntryId = entryId;
+  renderSessionLogRows();
+  const item = sessionLogState.items.find((entry) => entry.entry_id === entryId);
+  if (item) {
+    renderSessionLogDetail(item);
+  } else {
+    renderSessionLogEmptyDetail();
+  }
+}
+
+async function refreshSessionLogs() {
+  fillSessionLogFormFromUrl();
+
+  try {
+    await loadSessionLogs();
+    if (sessionLogState.selectedEntryId) {
+      openSessionLogDetail(sessionLogState.selectedEntryId);
+    }
+  } catch (error) {
+    setConnection("错误", true);
+    showSessionLogListState(error.message);
+    elements.sessionLogRows.textContent = "";
+    sessionLogState.items = [];
+    sessionLogState.total = 0;
+    renderSessionLogPagination();
+  }
+}
+
 async function refresh() {
   fillFormFromUrl();
 
@@ -475,6 +709,56 @@ async function refresh() {
   }
 }
 
+function setActiveTab(tab) {
+  state.activeTab = tab;
+  const isSessionLogs = tab === "session-logs";
+
+  elements.auditView.hidden = isSessionLogs;
+  elements.sessionLogsView.hidden = !isSessionLogs;
+
+  for (const button of elements.tabButtons) {
+    button.classList.toggle("is-active", button.dataset.tab === tab);
+  }
+}
+
+async function refreshActiveTab() {
+  if (state.activeTab === "session-logs") {
+    await refreshSessionLogs();
+  } else {
+    await refresh();
+  }
+}
+
+async function handlePopState() {
+  setActiveTab(getActiveTabFromUrl());
+  await refreshActiveTab();
+}
+
+async function initialize() {
+  setActiveTab(getActiveTabFromUrl());
+  await refreshActiveTab();
+}
+
+for (const button of elements.tabButtons) {
+  button.addEventListener("click", async () => {
+    const nextTab = button.dataset.tab;
+    if (nextTab === state.activeTab) {
+      return;
+    }
+
+    setActiveTab(nextTab);
+    if (nextTab === "session-logs") {
+      window.history.pushState({}, "", "/audit?tab=session-logs");
+      sessionLogState.offset = 0;
+      sessionLogState.selectedEntryId = null;
+      await refreshSessionLogs();
+    } else {
+      window.history.pushState({}, "", "/audit");
+      await refresh();
+    }
+  });
+}
+
 elements.form.addEventListener("submit", async (event) => {
   event.preventDefault();
   state.offset = 0;
@@ -491,7 +775,7 @@ elements.resetButton.addEventListener("click", async () => {
   await refresh();
 });
 
-elements.refreshButton.addEventListener("click", refresh);
+elements.refreshButton.addEventListener("click", refreshActiveTab);
 
 elements.prevButton.addEventListener("click", async () => {
   state.offset = Math.max(0, state.offset - state.limit);
@@ -505,6 +789,35 @@ elements.nextButton.addEventListener("click", async () => {
   await refresh();
 });
 
-window.addEventListener("popstate", refresh);
+elements.sessionLogForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  sessionLogState.offset = 0;
+  sessionLogState.selectedEntryId = null;
+  updateSessionLogUrl();
+  await refreshSessionLogs();
+});
 
-refresh();
+elements.sessionResetButton.addEventListener("click", async () => {
+  elements.sessionLogForm.reset();
+  sessionLogState.offset = 0;
+  sessionLogState.selectedEntryId = null;
+  window.history.pushState({}, "", "/audit?tab=session-logs");
+  renderSessionLogEmptyDetail();
+  await refreshSessionLogs();
+});
+
+elements.sessionPrevButton.addEventListener("click", async () => {
+  sessionLogState.offset = Math.max(0, sessionLogState.offset - sessionLogState.limit);
+  updateSessionLogUrl();
+  await refreshSessionLogs();
+});
+
+elements.sessionNextButton.addEventListener("click", async () => {
+  sessionLogState.offset += sessionLogState.limit;
+  updateSessionLogUrl();
+  await refreshSessionLogs();
+});
+
+window.addEventListener("popstate", handlePopState);
+
+initialize();

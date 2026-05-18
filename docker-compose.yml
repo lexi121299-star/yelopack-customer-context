@@ -9,8 +9,11 @@ services:
       EMBEDDING_DIMENSION: "1536"
       DEFAULT_MATCH_COUNT: "8"
       MAX_MATCH_COUNT: "20"
+      OPENCLAW_SESSION_LOGS_DIR: /openclaw-sessions
     ports:
       - "3000:3000"
+    volumes:
+      - ${HOME}/.openclaw/agents/xiaoyuzhou/sessions:/openclaw-sessions:ro
     depends_on:
       postgres:
         condition: service_healthy

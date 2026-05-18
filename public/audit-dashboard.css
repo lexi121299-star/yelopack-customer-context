@@ -90,6 +90,33 @@ button {
   gap: 10px;
 }
 
+.tab-bar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tab-button {
+  min-height: 42px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 0 14px;
+  color: var(--muted);
+  background: transparent;
+  font-weight: 800;
+}
+
+.tab-button:hover,
+.tab-button.is-active {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+
+.tab-view[hidden] {
+  display: none;
+}
+
 .connection-state,
 .summary-pill {
   min-height: 34px;
@@ -233,6 +260,69 @@ table {
   border-collapse: collapse;
 }
 
+.session-log-table {
+  table-layout: fixed;
+  min-width: 2240px;
+}
+
+.session-log-table th:nth-child(1),
+.session-log-table td:nth-child(1) {
+  width: 92px;
+}
+
+.session-log-table th:nth-child(2),
+.session-log-table td:nth-child(2),
+.session-log-table th:nth-child(3),
+.session-log-table td:nth-child(3) {
+  width: 320px;
+}
+
+.session-log-table th:nth-child(4),
+.session-log-table td:nth-child(4) {
+  width: 130px;
+}
+
+.session-log-table th:nth-child(5),
+.session-log-table td:nth-child(5) {
+  width: 170px;
+}
+
+.session-log-table th:nth-child(6),
+.session-log-table td:nth-child(6),
+.session-log-table th:nth-child(8),
+.session-log-table td:nth-child(8),
+.session-log-table th:nth-child(9),
+.session-log-table td:nth-child(9) {
+  width: 90px;
+}
+
+.session-log-table th:nth-child(7),
+.session-log-table td:nth-child(7),
+.session-log-table th:nth-child(10),
+.session-log-table td:nth-child(10) {
+  width: 150px;
+}
+
+.session-log-table th:nth-child(11),
+.session-log-table td:nth-child(11),
+.session-log-table th:nth-child(12),
+.session-log-table td:nth-child(12),
+.session-log-table th:nth-child(13),
+.session-log-table td:nth-child(13) {
+  width: 200px;
+}
+
+.session-log-table th:nth-child(14),
+.session-log-table td:nth-child(14) {
+  width: 300px;
+}
+
+.session-log-table td {
+  vertical-align: top;
+  padding-top: 14px;
+  padding-bottom: 14px;
+}
+
 th,
 td {
   height: 54px;
@@ -297,6 +387,18 @@ tbody tr:focus-within {
 .strong-cell {
   color: var(--text);
   font-weight: 750;
+}
+
+.wide-text-cell {
+  min-width: 260px;
+  max-width: 360px;
+  line-height: 1.45;
+  white-space: normal;
+}
+
+.tool-cell {
+  min-width: 140px;
+  white-space: normal;
 }
 
 .status-badge,
@@ -462,6 +564,18 @@ tbody tr:focus-within {
   line-height: 1.55;
 }
 
+.text-block {
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 14px;
+  color: var(--muted-strong);
+  background: rgba(255, 255, 255, 0.025);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 pre {
   max-height: 360px;
   margin: 0;
@@ -522,6 +636,10 @@ details pre {
 
   .topbar-actions {
     justify-content: space-between;
+  }
+
+  .tab-bar {
+    overflow-x: auto;
   }
 
   .filter-bar,

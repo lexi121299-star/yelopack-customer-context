@@ -4,6 +4,7 @@ const { config } = require("../config");
 const { pool } = require("../db");
 const { AuditLogService } = require("../services/auditLogService");
 const { CustomerService } = require("../services/customerService");
+const { SessionLogService } = require("../services/sessionLogService");
 const { ApiError, invalidArgument, toErrorResponse } = require("../errors");
 
 function asyncHandler(handler) {
@@ -22,6 +23,11 @@ function createApp(options = {}) {
     });
   const auditLogService =
     options.auditLogService || new AuditLogService(pool);
+  const sessionLogService =
+    options.sessionLogService ||
+    new SessionLogService({
+      sessionsDir: config.openclawSessionLogsDir,
+    });
   const publicDir = path.join(__dirname, "../../public");
   const auditDashboardPath = path.join(publicDir, "audit.html");
 
@@ -94,6 +100,14 @@ function createApp(options = {}) {
       const result = await auditLogService.getAuditLogDetail(
         request.params.auditLogId
       );
+      response.json(result);
+    })
+  );
+
+  app.get(
+    "/api/session-logs",
+    asyncHandler(async (request, response) => {
+      const result = await sessionLogService.listSessionLogs(request.query);
       response.json(result);
     })
   );

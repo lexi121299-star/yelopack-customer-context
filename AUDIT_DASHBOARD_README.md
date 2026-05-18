@@ -1,6 +1,11 @@
 # Audit Dashboard 说明
 
-这份文档记录本次为 `ai_audit_logs` 做的轻量 dashboard，以及相关 API、页面、Docker 和数据说明。
+这份文档记录为审计复盘做的轻量 dashboard，以及相关 API、页面、Docker 和数据说明。
+
+当前 dashboard 有两个中文标签页：
+
+- `审计日志`：读取 Postgres 里的 `ai_audit_logs`
+- `会话日志`：读取本机 OpenClaw 小宇宙 session logs
 
 ## 做了什么
 
@@ -10,7 +15,12 @@
 http://localhost:3000/audit
 ```
 
-这个页面用于查看 `ai_audit_logs` 表里的审计记录，方便快速判断：
+这个页面用于查看两类复盘数据，方便快速判断：
+
+1. `ai_audit_logs` 表里的结构化审计记录
+2. OpenClaw 小宇宙 session logs 里的真实对话和 agent 行为摘要
+
+审计日志标签页主要看：
 
 - 哪些 agent / trust 相关动作发生过
 - 每条记录是什么状态
@@ -20,6 +30,18 @@ http://localhost:3000/audit
 - 出错时错误信息是什么
 - 原始 JSON 里完整记录长什么样
 
+会话日志标签页主要看：
+
+- 小宇宙真实收到了什么用户消息
+- 小宇宙实际回了什么
+- 对应的 `session_id`、`chat_id`、`message_id`、`customer_id`
+- 粗粒度场景和动作判断
+- 是否出现转人工语义
+- 使用过哪些工具
+- 是否有未核验声明
+- 是否需要继续跟进
+- 备注：比如工具异常、未核验确认式表述、需要用户补信息、思考备注里出现不确定判断
+
 页面不是一个独立前端项目，而是由现有 `customer-api` Express 服务一起提供。
 
 当前这些 API 成功执行后会自动写入 `ai_audit_logs`：
@@ -28,9 +50,9 @@ http://localhost:3000/audit
 - `append_customer_memory`
 - `get_agent_customer_context`
 
-## 页面现在能看什么
+## 审计日志标签页
 
-列表页显示：
+`审计日志` 列表页显示：
 
 - 创建时间
 - 状态
@@ -46,7 +68,7 @@ http://localhost:3000/audit
 - 提示词 Hash
 - 回复 Hash
 
-详情页显示：
+`审计日志` 详情页显示：
 
 - 基本信息
 - 客户信息
@@ -60,9 +82,79 @@ http://localhost:3000/audit
 
 页面文案已经尽量改成中文，适合直接给内部调试和业务复盘使用。
 
+## 会话日志标签页
+
+`会话日志` 数据来自：
+
+```text
+~/.openclaw/agents/xiaoyuzhou/sessions/
+```
+
+默认读取普通 session 文件：
+
+```text
+<session_uuid>.jsonl
+```
+
+当前不会读取 `.trajectory.jsonl`，原因是 trajectory 文件通常包含很大的运行快照、系统上下文和调试元数据，直接放进 dashboard 容易过重。页面先聚焦“每轮用户消息 -> 助手回复”的复盘。
+
+会话日志列表页显示：
+
+- 时间
+- 用户文本
+- 助手文本
+- 场景
+- 动作
+- 转人工
+- 使用工具
+- 未核验
+- 需跟进
+- 客户 ID
+- 聊天 ID
+- 消息 ID
+- 会话 ID
+- 备注
+
+会话日志详情页显示：
+
+- 基本信息
+- 审计标记
+- 用户文本全文
+- 助手文本全文
+- 原始 JSON
+
+### 会话日志字段说明
+
+| 字段 | 含义 |
+| --- | --- |
+| `session_id` | OpenClaw session 文件里的 session UUID |
+| `chat_id` | 从 `openclaw.runtime-context` 提取，常见格式如 `wecom:ShengLiangQian` |
+| `customer_id` | 从 runtime metadata 或文本里的 `customerCompanyId` / `customer_id` 等模式推断 |
+| `message_id` | 外部消息 ID，优先取 runtime metadata 的 `message_id` |
+| `timestamp` | 当前用户消息的时间 |
+| `user_text` | 用户消息文本 |
+| `assistant_text` | 助手回复文本，已去掉 `[[reply_to_current]]` 等路由指令 |
+| `scene` | 基于关键词推断的中文场景，如 `隐私与脱敏`、`客户创建`、`单据/合同查询` |
+| `action` | 基于场景和文本推断的动作，如 `privacy_redaction`、`create_customer`、`query_business_record` |
+| `handoff` | 是否命中转人工、人工客服、人工接管等语义 |
+| `used_tools` | 本轮出现过的 tool result 名称 |
+| `has_unverified_claim` | 助手回复里出现“已查 / 已确认 / 成功”等确认式表述，但本轮没有工具支撑时标记为 true |
+| `needs_followup` | 回复里出现“还缺 / 请提供 / 需要确认 / 下一步”等需要用户继续动作的语义 |
+| `remark` | dashboard 生成的中文审计备注，用来提示可能值得复核的地方 |
+
+备注不是人工填写字段，而是从 session log 推断生成。例如：
+
+- 工具返回错误或不可用，需要复核。
+- 回答里有未使用工具支撑的确认式表述，建议核验。
+- 本轮在等用户补充信息或确认下一步。
+- 本轮触发人工接管相关语义。
+- 思考备注显示有不确定或假设性判断。
+
 ## 支持的筛选
 
-页面筛选区支持：
+### 审计日志筛选
+
+`审计日志` 筛选区支持：
 
 - 状态：成功 / 已拦截 / 错误
 - 动作
@@ -75,9 +167,22 @@ http://localhost:3000/audit
 
 其中“客户”是关键词搜索，会匹配 `customers.name` 和 `customers.profile`。
 
+### 会话日志筛选
+
+`会话日志` 筛选区支持：
+
+- 关键词：匹配会话 ID、聊天 ID、客户 ID、消息 ID、用户文本、助手文本、场景、动作、备注、工具名
+- 会话 ID
+- 聊天 ID
+- 客户 ID
+- 未核验声明：全部 / 有 / 无
+- 需要跟进：全部 / 需要 / 不需要
+- 开始时间
+- 结束时间
+
 ## 数据流
 
-打开页面时，整体流程是：
+打开 `审计日志` 时，整体流程是：
 
 ```text
 浏览器
@@ -85,6 +190,19 @@ http://localhost:3000/audit
   -> customer-api 返回 HTML/CSS/JS
   -> 页面 JS 请求 /api/audit-logs
   -> customer-api 查询 Postgres
+  -> 返回 JSON
+  -> 页面渲染表格和详情
+```
+
+打开 `会话日志` 时，整体流程是：
+
+```text
+浏览器
+  -> GET /audit?tab=session-logs
+  -> customer-api 返回同一个 HTML/CSS/JS
+  -> 页面 JS 请求 /api/session-logs
+  -> customer-api 读取 ~/.openclaw/agents/xiaoyuzhou/sessions/*.jsonl
+  -> 解析每轮用户消息、runtime metadata、工具结果、助手回复
   -> 返回 JSON
   -> 页面渲染表格和详情
 ```
@@ -100,7 +218,7 @@ http://localhost:3000/audit
 
 ## 新增接口
 
-### 列表接口
+### 审计日志列表接口
 
 ```http
 GET /api/audit-logs
@@ -130,7 +248,7 @@ GET /api/audit-logs
 }
 ```
 
-### 详情接口
+### 审计日志详情接口
 
 ```http
 GET /api/audit-logs/:id
@@ -147,14 +265,83 @@ GET /api/audit-logs/:id
 
 详情接口会根据 `retrieved_memory_ids` 关联查询 `customer_memories`，用于展示 memory 摘要。
 
+### 会话日志列表接口
+
+```http
+GET /api/session-logs
+```
+
+支持 query 参数：
+
+- `q`
+- `session_id`
+- `chat_id`
+- `customer_id`
+- `has_unverified_claim`
+- `needs_followup`
+- `from`
+- `to`
+- `limit`
+- `offset`
+
+返回结构：
+
+```json
+{
+  "items": [
+    {
+      "entry_id": "session_id:message_id",
+      "session_id": "9b2265c2-3cb2-403b-9f52-29a979c20c64",
+      "chat_id": "wecom:ShengLiangQian",
+      "customer_id": null,
+      "message_id": "fb8b4ba5a15d3e25d80ddfaafe32fc9d",
+      "timestamp": "2026-05-14T08:43:22.422Z",
+      "user_text": "帮我创建客户，手机号 [[PII_PHONE_1]]，邮箱 [[PII_EMAIL_1]]。",
+      "assistant_text": "可以，我先帮你收集创建所需字段...",
+      "scene": "隐私与脱敏",
+      "action": "privacy_redaction",
+      "handoff": false,
+      "used_tools": [],
+      "has_unverified_claim": false,
+      "needs_followup": true,
+      "remark": "本轮在等用户补充信息或确认下一步。"
+    }
+  ],
+  "total": 575,
+  "limit": 25,
+  "offset": 0,
+  "source_dir": "/Users/shengliangqian/.openclaw/agents/xiaoyuzhou/sessions",
+  "source_file_count": 161
+}
+```
+
+日志目录可用环境变量覆盖：
+
+```bash
+OPENCLAW_SESSION_LOGS_DIR=/path/to/sessions npm start
+```
+
+当前 `docker-compose.yml` 已经把宿主机 sessions 目录只读挂载到容器内：
+
+```yaml
+environment:
+  OPENCLAW_SESSION_LOGS_DIR: /openclaw-sessions
+volumes:
+  - ${HOME}/.openclaw/agents/xiaoyuzhou/sessions:/openclaw-sessions:ro
+```
+
+所以用 `docker-compose` 启动时，容器里的 `/api/session-logs` 会读取 `/openclaw-sessions`，也就是宿主机的 `~/.openclaw/agents/xiaoyuzhou/sessions/`。
+
 ## 涉及文件
 
 后端：
 
 - `src/http/app.js`
 - `src/services/auditLogService.js`
+- `src/services/sessionLogService.js`
 - `src/repositories/auditLogRepository.js`
 - `src/repositories/auditWriteRepository.js`
+- `src/config.js`
 - `src/errors.js`
 
 前端静态页面：
@@ -192,6 +379,10 @@ Docker：
 - `README.md`
 - `AUDIT_DASHBOARD_README.md`
 
+测试：
+
+- `test/sessionLogService.test.js`
+
 ## Docker 说明
 
 这个项目启动后有两个容器：
@@ -224,6 +415,7 @@ curl http://localhost:3000/health
 
 ```text
 http://localhost:3000/audit
+http://localhost:3000/audit?tab=session-logs
 ```
 
 ## 关于旧的 trust_chat 数据
@@ -254,5 +446,7 @@ delete from ai_audit_logs where action = 'trust_chat';
 - prompt / response 全文 diff
 - 风险评分
 - 图表统计
+- 手工编辑备注
+- trajectory 级别全量运行追踪展示
 
 这些可以等 V2 Trust Layer 的字段和流程稳定后再补。

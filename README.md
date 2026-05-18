@@ -468,12 +468,14 @@ http://localhost:3000/audit
 - 命中了哪些脱敏统计
 - 本次检索到了哪些 memory
 - 某条记录的详情和原始 JSON
+- `会话日志` 标签页会读取 `~/.openclaw/agents/xiaoyuzhou/sessions/`，展示小宇宙真实 session logs、未核验声明、需跟进和备注
 
 页面本身不是单独的前端服务，而是由 `customer-api` 这个 Express 容器一起提供：
 
 - 浏览器访问 `/audit`
 - Express 返回静态 HTML / CSS / JS
 - 页面里的 JS 再请求 `/api/audit-logs` 和 `/api/audit-logs/:id`
+- `会话日志` 标签页会请求 `/api/session-logs`
 - API 从 `customer-postgres` 里读取 `ai_audit_logs` 和关联 memory
 - `create_customer` / `append_customer_memory` / `get_agent_customer_context` 成功执行后会自动写入 `ai_audit_logs`
 
