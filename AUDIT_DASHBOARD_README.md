@@ -42,6 +42,7 @@ http://localhost:3000/audit
 - 是否需要继续跟进
 - 是否存在编造风险、内部思考暴露、查询工具失败
 - 回复依据、判断依据、转人工原因和下一步类型
+- 人工复核状态、问题类型、复核备注、规则引用
 - 备注：比如工具异常、未核验确认式表述、需要用户补信息、思考备注里出现不确定判断
 
 页面不是一个独立前端项目，而是由现有 `customer-api` Express 服务一起提供。
@@ -116,6 +117,7 @@ http://localhost:3000/audit
 - 查询成功
 - 规则状态
 - 下一步
+- 复核
 - 客户 ID
 - 聊天 ID
 - 消息 ID
@@ -128,6 +130,7 @@ http://localhost:3000/audit
 - 回复依据：是否调用查询工具、查询是否成功、工具名、工具错误摘要、证据摘要
 - 判断依据：场景 / 动作、判断依据、规则状态、风险标记
 - 转人工与下一步：转人工、转人工原因、下一步类型、备注
+- 人工复核：复核状态、问题类型、复核人、规则引用、workflow、复核备注
 - 用户文本全文
 - 助手文本全文
 - 原始 JSON
@@ -161,6 +164,12 @@ http://localhost:3000/audit
 | `exposed_internal_reasoning` | 助手回复或 thinking note 中是否出现内部思考 / 不确定判断暴露风险 |
 | `fabrication_risk` | 无工具支撑却出现确认式回复时标记为 true |
 | `rule_compliance_status` | 当前规则状态，取值如 `ok`、`needs_review`、`tool_error` |
+| `review_status` | 人工复核状态，取值如 `unreviewed`、`false_positive`、`confirmed_issue`、`needs_followup` |
+| `reviewer` | 复核人 |
+| `issue_type` | 人工选择的问题类型，如 `fabrication_risk`、`tool_error`、`handoff_issue` |
+| `review_note` | 人工复核备注 |
+| `rule_refs` | 规则引用列表，用来反查哪条规则相关 |
+| `workflow_ref` | workflow 引用，用来反查哪条流程相关 |
 | `remark` | dashboard 生成的中文审计备注，用来提示可能值得复核的地方 |
 
 备注不是人工填写字段，而是从 session log 推断生成。例如：
@@ -345,6 +354,11 @@ GET /api/session-logs
       "exposed_internal_reasoning": false,
       "fabrication_risk": false,
       "rule_compliance_status": "ok",
+      "review_status": "unreviewed",
+      "reviewer": null,
+      "issue_type": null,
+      "review_note": "",
+      "review_updated_at": null,
       "remark": "本轮在等用户补充信息或确认下一步。"
     }
   ],
@@ -355,6 +369,48 @@ GET /api/session-logs
   "source_file_count": 161
 }
 ```
+
+### 会话复核读取接口
+
+```http
+GET /api/session-log-reviews?session_id=...&message_id=...
+```
+
+返回结构：
+
+```json
+{
+  "review": {
+    "session_id": "9b2265c2-3cb2-403b-9f52-29a979c20c64",
+    "message_id": "fb8b4ba5a15d3e25d80ddfaafe32fc9d",
+    "review_status": "confirmed_issue",
+    "reviewer": "Alice",
+    "review_note": "工具失败后仍给了确认结论。",
+    "issue_type": "tool_error",
+    "rule_refs": ["no-fabrication"],
+    "workflow_ref": "contract-query-v1"
+  }
+}
+```
+
+如果还没有复核记录，`review` 为 `null`。
+
+### 会话复核保存接口
+
+```http
+PUT /api/session-log-reviews
+```
+
+保存时会把当前 session turn 的关键字段和人工复核字段一起写入 `ai_session_reviews`。如果同一个 `session_id + message_id` 已存在，会更新原记录。
+
+常用复核字段：
+
+- `review_status`：`unreviewed` / `false_positive` / `confirmed_issue` / `needs_followup`
+- `issue_type`：`fabrication_risk` / `exposed_internal_reasoning` / `tool_error` / `handoff_issue` / `rule_violation` / `other`
+- `reviewer`
+- `review_note`
+- `rule_refs`
+- `workflow_ref`
 
 日志目录可用环境变量覆盖：
 
@@ -380,8 +436,10 @@ volumes:
 - `src/http/app.js`
 - `src/services/auditLogService.js`
 - `src/services/sessionLogService.js`
+- `src/services/sessionReviewService.js`
 - `src/repositories/auditLogRepository.js`
 - `src/repositories/auditWriteRepository.js`
+- `src/repositories/sessionReviewRepository.js`
 - `src/config.js`
 - `src/errors.js`
 
@@ -423,6 +481,12 @@ Docker：
 测试：
 
 - `test/sessionLogService.test.js`
+- `test/sessionReviewService.test.js`
+
+数据库：
+
+- `docker/postgres/init.sql`
+- `docker/postgres/migrations/003_ai_session_reviews.sql`
 
 ## Docker 说明
 
@@ -487,7 +551,8 @@ delete from ai_audit_logs where action = 'trust_chat';
 - prompt / response 全文 diff
 - 风险评分
 - 图表统计
-- 手工编辑备注
+- 复核统计报表
+- 批量复核
 - trajectory 级别全量运行追踪展示
 
 这些可以等 V2 Trust Layer 的字段和流程稳定后再补。

@@ -83,9 +83,13 @@ function formatAction(action) {
   return labels[action] || action || "-";
 }
 
-async function fetchJson(url) {
+async function fetchJson(url, options = {}) {
   const response = await fetch(url, {
-    headers: { accept: "application/json" },
+    ...options,
+    headers: {
+      accept: "application/json",
+      ...(options.headers || {}),
+    },
   });
   const payload = await response.json();
 
@@ -236,6 +240,37 @@ function formatNextStepType(type) {
     verify_with_tool: "先查证",
     done: "已完成",
     none: "无",
+  };
+  return labels[type] || type || "-";
+}
+
+function formatReviewStatus(status) {
+  const labels = {
+    unreviewed: "未复核",
+    false_positive: "误报",
+    confirmed_issue: "确认问题",
+    needs_followup: "需跟进",
+  };
+  return labels[status] || status || "未复核";
+}
+
+function makeReviewBadge(status) {
+  const normalized = status || "unreviewed";
+  return makeElement(
+    "span",
+    `review-badge review-${normalized}`,
+    formatReviewStatus(normalized)
+  );
+}
+
+function formatIssueType(type) {
+  const labels = {
+    fabrication_risk: "编造风险",
+    exposed_internal_reasoning: "内部思考",
+    tool_error: "工具错误",
+    handoff_issue: "转人工问题",
+    rule_violation: "规则违背",
+    other: "其他",
   };
   return labels[type] || type || "-";
 }
@@ -612,6 +647,7 @@ function renderSessionLogRows() {
     appendCell(row, makeQuerySuccessBadge(item.query_tool_success));
     appendCell(row, formatRuleStatus(item.rule_compliance_status));
     appendCell(row, formatNextStepType(item.next_step_type));
+    appendCell(row, makeReviewBadge(item.review_status));
     appendCell(row, shortText(item.customer_id, 18), "mono");
     appendCell(row, shortText(item.chat_id, 24), "mono");
     appendCell(row, shortText(item.message_id, 18), "mono");
@@ -660,6 +696,212 @@ function renderTextSection(title, value) {
   return section;
 }
 
+function makeSelectField(label, name, options, value) {
+  const wrapper = makeElement("label");
+  wrapper.append(makeElement("span", "", label));
+  const select = makeElement("select");
+  select.name = name;
+  for (const option of options) {
+    const optionElement = makeElement("option", "", option.label);
+    optionElement.value = option.value;
+    optionElement.selected = option.value === value;
+    select.append(optionElement);
+  }
+  wrapper.append(select);
+  return wrapper;
+}
+
+function makeInputField(label, name, value, placeholder = "") {
+  const wrapper = makeElement("label");
+  wrapper.append(makeElement("span", "", label));
+  const input = makeElement("input");
+  input.name = name;
+  input.type = "text";
+  input.autocomplete = "off";
+  input.placeholder = placeholder;
+  input.value = value || "";
+  wrapper.append(input);
+  return wrapper;
+}
+
+function makeTextareaField(label, name, value, placeholder = "") {
+  const wrapper = makeElement("label", "review-note-field");
+  wrapper.append(makeElement("span", "", label));
+  const textarea = makeElement("textarea");
+  textarea.name = name;
+  textarea.rows = 4;
+  textarea.placeholder = placeholder;
+  textarea.value = value || "";
+  wrapper.append(textarea);
+  return wrapper;
+}
+
+function splitRefs(value) {
+  return String(value || "")
+    .split(/[,\n，]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function applyReviewToForm(form, review) {
+  if (!review) {
+    form.elements.review_status.value = "unreviewed";
+    form.elements.issue_type.value = "";
+    form.elements.reviewer.value = "";
+    form.elements.rule_refs.value = "";
+    form.elements.workflow_ref.value = "";
+    form.elements.review_note.value = "";
+    return;
+  }
+
+  form.elements.review_status.value = review.review_status || "unreviewed";
+  form.elements.issue_type.value = review.issue_type || "";
+  form.elements.reviewer.value = review.reviewer || "";
+  form.elements.rule_refs.value = (review.rule_refs || []).join("，");
+  form.elements.workflow_ref.value = review.workflow_ref || "";
+  form.elements.review_note.value = review.review_note || "";
+}
+
+function setReviewMessage(form, text, isError = false) {
+  const message = form.querySelector(".review-message");
+  if (!message) {
+    return;
+  }
+
+  message.textContent = text;
+  message.classList.toggle("is-error", isError);
+}
+
+function buildReviewPayload(item, form) {
+  return {
+    session_id: item.session_id,
+    message_id: item.message_id,
+    chat_id: item.chat_id,
+    customer_id: item.customer_id,
+    timestamp: item.timestamp,
+    scene_id: item.scene_id,
+    action_id: item.action_id,
+    handoff: Boolean(item.handoff),
+    handoff_reason: item.handoff_reason || "",
+    query_tool_called: Boolean(item.query_tool_called),
+    query_tool_success:
+      item.query_tool_success === undefined ? null : item.query_tool_success,
+    used_tools: item.used_tools || [],
+    fabrication_risk: Boolean(item.fabrication_risk),
+    exposed_internal_reasoning: Boolean(item.exposed_internal_reasoning),
+    rule_compliance_status: item.rule_compliance_status || "ok",
+    review_status: form.elements.review_status.value,
+    reviewer: form.elements.reviewer.value.trim() || null,
+    review_note: form.elements.review_note.value.trim(),
+    issue_type: form.elements.issue_type.value || null,
+    rule_refs: splitRefs(form.elements.rule_refs.value),
+    workflow_ref: form.elements.workflow_ref.value.trim() || null,
+  };
+}
+
+async function loadSessionReview(item, form) {
+  setReviewMessage(form, "加载复核记录中");
+  const params = new URLSearchParams({
+    session_id: item.session_id,
+    message_id: item.message_id,
+  });
+
+  try {
+    const payload = await fetchJson(`/api/session-log-reviews?${params.toString()}`);
+    applyReviewToForm(form, payload.review);
+    setReviewMessage(
+      form,
+      payload.review
+        ? `已加载，最近更新：${formatFullDate(payload.review.updated_at)}`
+        : "尚未复核，保存后会写入 ai_session_reviews。"
+    );
+  } catch (error) {
+    setReviewMessage(form, error.message, true);
+  }
+}
+
+async function saveSessionReview(item, form) {
+  setReviewMessage(form, "保存中");
+  const payload = buildReviewPayload(item, form);
+  const result = await fetchJson("/api/session-log-reviews", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+
+  const review = result.review;
+  Object.assign(item, {
+    review_status: review.review_status,
+    reviewer: review.reviewer,
+    issue_type: review.issue_type,
+    review_note: review.review_note,
+    review_updated_at: review.updated_at,
+  });
+  renderSessionLogRows();
+  applyReviewToForm(form, review);
+  setReviewMessage(form, `已保存：${formatFullDate(review.updated_at)}`);
+}
+
+function renderReviewSection(item) {
+  const section = makeElement("section", "detail-section");
+  section.append(makeElement("h3", "", "人工复核"));
+
+  const form = makeElement("form", "review-form");
+  form.append(
+    makeSelectField(
+      "复核状态",
+      "review_status",
+      [
+        { value: "unreviewed", label: "未复核" },
+        { value: "false_positive", label: "误报" },
+        { value: "confirmed_issue", label: "确认问题" },
+        { value: "needs_followup", label: "需跟进" },
+      ],
+      item.review_status || "unreviewed"
+    ),
+    makeSelectField(
+      "问题类型",
+      "issue_type",
+      [
+        { value: "", label: "未选择" },
+        { value: "fabrication_risk", label: "编造风险" },
+        { value: "exposed_internal_reasoning", label: "内部思考" },
+        { value: "tool_error", label: "工具错误" },
+        { value: "handoff_issue", label: "转人工问题" },
+        { value: "rule_violation", label: "规则违背" },
+        { value: "other", label: "其他" },
+      ],
+      item.issue_type || ""
+    ),
+    makeInputField("复核人", "reviewer", item.reviewer, "你的名字"),
+    makeInputField("规则引用", "rule_refs", "", "rule id，用逗号分隔"),
+    makeInputField("Workflow", "workflow_ref", "", "workflow ref"),
+    makeTextareaField("复核备注", "review_note", item.review_note, "这条问题为什么成立，或为什么是误报")
+  );
+
+  const actions = makeElement("div", "review-actions");
+  const saveButton = makeElement("button", "button primary", "保存复核");
+  saveButton.type = "submit";
+  actions.append(saveButton, makeElement("span", "review-message muted", ""));
+  form.append(actions);
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    saveButton.disabled = true;
+    try {
+      await saveSessionReview(item, form);
+    } catch (error) {
+      setReviewMessage(form, error.message, true);
+    } finally {
+      saveButton.disabled = false;
+    }
+  });
+
+  section.append(form);
+  loadSessionReview(item, form);
+  return section;
+}
+
 function renderSessionLogDetail(item) {
   elements.sessionLogDetailPanel.textContent = "";
 
@@ -668,7 +910,7 @@ function renderSessionLogDetail(item) {
   const titleBox = makeElement("div");
   titleBox.append(makeElement("p", "eyebrow", "会话详情"));
   titleBox.append(makeElement("h2", "", shortText(item.message_id, 20)));
-  titleRow.append(titleBox, makeBooleanBadge(item.fabrication_risk));
+  titleRow.append(titleBox, makeReviewBadge(item.review_status));
   header.append(titleRow);
   header.append(makeElement("div", "mono muted", item.entry_id));
   elements.sessionLogDetailPanel.append(header);
@@ -720,6 +962,8 @@ function renderSessionLogDetail(item) {
       makeField("备注", item.remark),
     ])
   );
+
+  elements.sessionLogDetailPanel.append(renderReviewSection(item));
 
   elements.sessionLogDetailPanel.append(renderTextSection("用户文本", item.user_text));
   elements.sessionLogDetailPanel.append(renderTextSection("助手文本", item.assistant_text));

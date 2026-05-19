@@ -4,6 +4,7 @@ const { config } = require("../config");
 const { pool } = require("../db");
 const { AuditLogService } = require("../services/auditLogService");
 const { CustomerService } = require("../services/customerService");
+const { SessionReviewService } = require("../services/sessionReviewService");
 const { SessionLogService } = require("../services/sessionLogService");
 const { ApiError, invalidArgument, toErrorResponse } = require("../errors");
 
@@ -28,6 +29,8 @@ function createApp(options = {}) {
     new SessionLogService({
       sessionsDir: config.openclawSessionLogsDir,
     });
+  const sessionReviewService =
+    options.sessionReviewService || new SessionReviewService(pool);
   const publicDir = path.join(__dirname, "../../public");
   const auditDashboardPath = path.join(publicDir, "audit.html");
 
@@ -108,6 +111,23 @@ function createApp(options = {}) {
     "/api/session-logs",
     asyncHandler(async (request, response) => {
       const result = await sessionLogService.listSessionLogs(request.query);
+      result.items = await sessionReviewService.attachReviewSummaries(result.items);
+      response.json(result);
+    })
+  );
+
+  app.get(
+    "/api/session-log-reviews",
+    asyncHandler(async (request, response) => {
+      const result = await sessionReviewService.getReview(request.query);
+      response.json(result);
+    })
+  );
+
+  app.put(
+    "/api/session-log-reviews",
+    asyncHandler(async (request, response) => {
+      const result = await sessionReviewService.upsertReview(request.body);
       response.json(result);
     })
   );
